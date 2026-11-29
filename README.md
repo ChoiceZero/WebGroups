@@ -31,6 +31,7 @@ It can even store youtube playlists and videos!
 - Language changing.
 - About info.
 - Default web engine changing.
+- Light and dark themes in a shadcn/ui-inspired style (set `"theme"` to `"light"` or `"dark"` in *settings.json*).
 
 ![Main_beta](https://github.com/user-attachments/assets/36870af3-8693-48c0-b464-fb6f4ea7e824)
 
