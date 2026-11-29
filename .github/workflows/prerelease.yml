@@ -1,0 +1,25 @@
+name: Prerelease
+
+# Builds the Windows installer and publishes a prerelease vX.Y.Z.N, where X.Y.Z
+# is the latest stable release and N counts up from 1 after each one;
+# the notes list the pull requests merged since the previous prerelease.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build the installer without publishing it
+        type: boolean
+        default: false
+
+concurrency: releases
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  prerelease:
+    uses: ./.github/workflows/_release.yml
+    with:
+      kind: prerelease
+      dry_run: ${{ inputs.dry_run }}

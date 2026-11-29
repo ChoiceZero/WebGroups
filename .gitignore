@@ -1,2 +1,5 @@
 __pycache__/
 webs_data.json
+dist/
+build/
+*.spec
