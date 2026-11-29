@@ -76,9 +76,20 @@ class WebGroups(QMainWindow):
         }.get(variant, colors['foreground'])
         return theme.icon(name, color)
 
+    def themedIcon(self, apply, name, variant = 'outline'):
+        # Remember how to repaint this icon so a theme switch can recolor it.
+        if not hasattr(self, 'themed_icons'):
+            self.themed_icons = []
+        self.themed_icons.append((apply, name, variant))
+        apply(self.icon(name, variant))
+
+    def refreshIcons(self):
+        for apply, name, variant in self.themed_icons:
+            apply(self.icon(name, variant))
+
     def makeButton(self, button, icon_name, variant = 'outline'):
         button.setProperty('variant', variant)
-        button.setIcon(self.icon(icon_name, variant))
+        self.themedIcon(button.setIcon, icon_name, variant)
         button.setIconSize(QSize(16, 16))
         button.setCursor(Qt.PointingHandCursor)
         return button
@@ -209,11 +220,16 @@ class WebGroups(QMainWindow):
         self.makeButton(self.button_web_exec, 'external-link', 'primary')
         self.makeButton(self.descBtn, 'save')
 
-        self.field_search.addAction(self.icon('search', 'muted'), QLineEdit.LeadingPosition)
+        search_action = self.field_search.addAction(QIcon(), QLineEdit.LeadingPosition)
+        self.themedIcon(search_action.setIcon, 'search', 'muted')
+        self.field_search.setClearButtonEnabled(True)
+        self.field_search.returnPressed.connect(self.search)
         self.descText.setMinimumHeight(90)
 
-        self.list_groups.setItemDelegate(theme.IconDelegate(self.icon('folder', 'muted'), self.list_groups))
-        self.list_webs.setItemDelegate(theme.IconDelegate(self.icon('globe', 'muted'), self.list_webs))
+        for item_list, name in ((self.list_groups, 'folder'), (self.list_webs, 'globe')):
+            delegate = theme.IconDelegate(QIcon(), item_list)
+            item_list.setItemDelegate(delegate)
+            self.themedIcon(lambda icon, d = delegate, l = item_list: (setattr(d, 'item_icon', icon), l.viewport().update()), name, 'muted')
         for item_list in (self.list_groups, self.list_webs):
             item_list.setIconSize(QSize(16, 16))
             item_list.setCursor(Qt.PointingHandCursor)
@@ -271,6 +287,7 @@ class WebGroups(QMainWindow):
         self.list_groups.itemClicked.connect(self.get_webs)
         self.list_webs.itemClicked.connect(self.get_desc)
         self.list_webs.itemClicked.connect(self.url_defaulting)
+        self.list_webs.itemDoubleClicked.connect(self.open_in_viewport)
         self.button_web_add.clicked.connect(self.add_web)
         self.button_web_del.clicked.connect(self.del_web)
         self.button_web_exec.clicked.connect(self.run_web)
@@ -294,7 +311,9 @@ class WebGroups(QMainWindow):
         self.webview.load(QUrl(self.settings['default-url']))
         self.webview.urlChanged.connect(self.url_changed)
 
-        self.url_text.addAction(self.icon('globe', 'muted'), QLineEdit.LeadingPosition)
+        url_action = self.url_text.addAction(QIcon(), QLineEdit.LeadingPosition)
+        self.themedIcon(url_action.setIcon, 'globe', 'muted')
+        self.url_text.returnPressed.connect(self.url_set)
 
         back_button = self.makeButton(QPushButton(), 'arrow-left', 'icon')
         back_button.clicked.connect(self.webview.back)
@@ -387,6 +406,31 @@ class WebGroups(QMainWindow):
         self.url_group.setLayout(self.url_layout)
         layout.addWidget(self.url_group)
 
+        # Theme
+        self.theme_group = QGroupBox(self.loadLanguage3('theme_label'))
+        theme_layout = QVBoxLayout()
+        self.theme_combo = QComboBox()
+        self.theme_combo.addItems(['Light', 'Dark'])
+        self.theme_combo.setCurrentIndex(1 if self.theme_mode == 'dark' else 0)
+        self.theme_combo.currentIndexChanged.connect(self.changeTheme)
+        theme_layout.addWidget(self.theme_combo)
+        self.theme_group.setLayout(theme_layout)
+        layout.insertWidget(2, self.theme_group)
+
+        # Backup & Restore
+        self.backup_group = QGroupBox(self.loadLanguage3('backup_label'))
+        backup_layout = QHBoxLayout()
+        backup_layout.setSpacing(8)
+        self.export_btn = self.makeButton(QPushButton(self.loadLanguage3('export_data')), 'save')
+        self.import_btn = self.makeButton(QPushButton(self.loadLanguage3('import_data')), 'folder')
+        self.export_btn.clicked.connect(self.export_data)
+        self.import_btn.clicked.connect(self.import_data)
+        backup_layout.addWidget(self.export_btn)
+        backup_layout.addWidget(self.import_btn)
+        backup_layout.addStretch()
+        self.backup_group.setLayout(backup_layout)
+        layout.addWidget(self.backup_group)
+
         layout.addStretch()
 
         container = QWidget()
@@ -443,13 +487,13 @@ class WebGroups(QMainWindow):
         self.options_label.setText(self.loadLanguage3('options_label'))
         self.lang_group.setTitle(self.loadLanguage3('language_label'))
         self.list_groups_label.setText(self.loadLanguage('list_groups_label'))
-        #self.theme_group.setTitle(self.loadLanguage3('theme_label'))
+        self.theme_group.setTitle(self.loadLanguage3('theme_label'))
         #self.font_group.setTitle(self.loadLanguage3('font_size_label'))
         #self.startup_group.setTitle(self.loadLanguage3('startup_label'))
         #self.restore_session_chk.setText(self.loadLanguage3('restore_session'))
-        #self.backup_group.setTitle(self.loadLanguage3('backup_label'))
-        #self.export_btn.setText(self.loadLanguage3('export_data'))
-        #self.import_btn.setText(self.loadLanguage3('import_data'))
+        self.backup_group.setTitle(self.loadLanguage3('backup_label'))
+        self.export_btn.setText(self.loadLanguage3('export_data'))
+        self.import_btn.setText(self.loadLanguage3('import_data'))
         #self.notif_group.setTitle(self.loadLanguage3('notifications_label'))
         #self.notif_chk.setText(self.loadLanguage3('enable_notifications'))
         #self.webview_group.setTitle(self.loadLanguage3('web_preview_label'))
@@ -523,7 +567,7 @@ class WebGroups(QMainWindow):
             for i in range(len(key_val)):
                 val = key_val[i]
                 check = val.lower()
-                if self.field_search.text() in check:
+                if self.field_search.text().lower() in check:
                     self.list_webs.addItem(key_val[i]) 
 
     def clear(self):
@@ -572,9 +616,15 @@ class WebGroups(QMainWindow):
         with open('webs_data.json', 'w', encoding = 'utf-8') as file:
             json.dump(self.collections, file, ensure_ascii = False)
 
+    def confirm(self, title, name):
+        answer = QMessageBox.question(self, title, name + '?', QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        return answer == QMessageBox.Yes
+
     def del_group(self):
         if self.list_groups.selectedItems():
             key = self.list_groups.selectedItems()[0].text()
+            if not self.confirm(self.loadLanguage('button_del'), key):
+                return
             del self.collections[key]
             self.list_webs.clear()
             self.list_groups.clear()
@@ -623,6 +673,8 @@ class WebGroups(QMainWindow):
         if self.list_webs.selectedItems():
             key = self.list_groups.selectedItems()[0].text()
             key2 = self.list_webs.selectedItems()[0].text()
+            if not self.confirm(self.loadLanguage('button_web_del'), key2):
+                return
             del self.collections[key][key2]
             self.list_webs.clear()
             self.list_groups.clear()
@@ -666,6 +718,48 @@ class WebGroups(QMainWindow):
             self.list_webs.addItems(self.collections[key])
             self.len_text = self.loadLanguage("title") + ": " + str(len(self.collections[key]))
             self.len_webs_label.setText(self.len_text)
+
+    def open_in_viewport(self):
+        self.url_defaulting()
+        self.tab_widget.setCurrentWidget(self.tab2)
+
+    def changeTheme(self):
+        self.theme_mode = 'dark' if self.theme_combo.currentIndex() == 1 else 'light'
+        self.settings['theme'] = self.theme_mode
+        with open('settings.json', 'w', encoding = 'utf-8') as file:
+            json.dump(self.settings, file, ensure_ascii = False)
+        theme.apply(QApplication.instance(), self.theme_mode)
+        self.refreshIcons()
+
+    def export_data(self):
+        path, _ = QFileDialog.getSaveFileName(self, self.loadLanguage3('export_data'), 'webs_data.json', 'JSON (*.json)')
+        if path:
+            with open(path, 'w', encoding = 'utf-8') as file:
+                json.dump(self.collections, file, ensure_ascii = False, indent = 2)
+
+    def import_data(self):
+        path, _ = QFileDialog.getOpenFileName(self, self.loadLanguage3('import_data'), '', 'JSON (*.json)')
+        if not path:
+            return
+        try:
+            with open(path, 'r', encoding = 'utf-8') as file:
+                data = json.load(file)
+            valid = isinstance(data, dict) and all(
+                isinstance(webs, dict) and all(isinstance(web, dict) and 'URL' in web for web in webs.values())
+                for webs in data.values())
+        except (OSError, ValueError):
+            valid = False
+        if not valid:
+            QMessageBox.warning(self, self.loadLanguage3('import_data'), path)
+            return
+        self.collections = data
+        with open('webs_data.json', 'w', encoding = 'utf-8') as file:
+            json.dump(self.collections, file, ensure_ascii = False)
+        self.list_webs.clear()
+        self.list_groups.clear()
+        self.list_groups.addItems(self.collections)
+        self.descText.clear()
+        self.len_webs_label.setText(self.loadLanguage("title") + ": 0")
 
     def apply_theme(self):
         theme = self.theme_combo.currentText()
