@@ -32,11 +32,12 @@ jobs:
         run: |
           echo "::error::Stable releases must be built from ${{ github.event.repository.default_branch }}, not ${{ github.ref_name }}."
           exit 1
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Work out version and release notes
         id: plan
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -45,7 +46,7 @@ jobs:
         run: |
           python3 .github/scripts/plan_release.py "$KIND" notes.md "$VERSION" | tee -a "$GITHUB_OUTPUT"
           { echo "# WebGroups $(grep '^version=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2)"; echo; cat notes.md; } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-notes
           path: notes.md
@@ -56,8 +57,8 @@ jobs:
     env:
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Install dependencies
@@ -81,7 +82,7 @@ jobs:
           }
           & $iscc "/DAppVersion=$env:VERSION" installer\WebGroups.iss
           exit $LASTEXITCODE
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: installer
           path: dist/WebGroups-${{ env.VERSION }}-setup.exe
@@ -89,11 +90,13 @@ jobs:
 
   publish:
     needs: [plan, build]
-    if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
+      - name: Check the release files
+        run: ls -l "installer/WebGroups-${{ needs.plan.outputs.version }}-setup.exe" release-notes/notes.md
       - name: Publish the release
+        if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
