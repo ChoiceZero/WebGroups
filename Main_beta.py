@@ -10,6 +10,7 @@ import requests
 from bs4 import BeautifulSoup
 from pytube import Playlist
 from ctypes import byref, c_int, sizeof
+import theme
 
 class WebGroups(QMainWindow):
     def __init__(self):
@@ -22,6 +23,8 @@ class WebGroups(QMainWindow):
         self.setCentralWidget(self.central_widget)
 
         self.layout = QVBoxLayout(self.central_widget)
+        self.layout.setContentsMargins(0, 0, 0, 0)
+        self.layout.setSpacing(0)
 
         self.collections = {}
 
@@ -42,6 +45,9 @@ class WebGroups(QMainWindow):
 
         self.LanguagePack = self.LanguagePacks[self.settings['language']]
 
+        self.theme_mode = theme.mode_for(self.settings)
+        theme.apply(QApplication.instance(), self.theme_mode)
+
         self.tab_widget = QTabWidget()
         self.tab1 = QWidget()
         self.tab2 = QWidget()
@@ -51,12 +57,86 @@ class WebGroups(QMainWindow):
         self.tab_widget.addTab(self.tab1, "Web Tree")
         self.tab_widget.addTab(self.tab2, "Viewport")
         self.tab_widget.addTab(self.tab3, "Options")
+        self.tab_widget.tabBar().hide()
+        self.tab_widget.setDocumentMode(True)
 
+        self.layout.addWidget(self.initHeader())
         self.layout.addWidget(self.tab_widget)
 
         self.initTab1()
         self.initTab2()
         self.initTab3()
+
+    def icon(self, name, variant = 'outline'):
+        colors = theme.TOKENS[self.theme_mode]
+        color = {
+            'primary': colors['primary_foreground'],
+            'destructive': colors['destructive_foreground'],
+            'muted': colors['muted_foreground'],
+        }.get(variant, colors['foreground'])
+        return theme.icon(name, color)
+
+    def makeButton(self, button, icon_name, variant = 'outline'):
+        button.setProperty('variant', variant)
+        button.setIcon(self.icon(icon_name, variant))
+        button.setIconSize(QSize(16, 16))
+        button.setCursor(Qt.PointingHandCursor)
+        return button
+
+    def makeCard(self):
+        card = QFrame()
+        card.setObjectName('card')
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(10)
+        return card, layout
+
+    def makeSeparator(self):
+        line = QFrame()
+        line.setObjectName('separator')
+        line.setFrameShape(QFrame.NoFrame)
+        line.setFixedHeight(1)
+        return line
+
+    def initHeader(self):
+        header = QFrame()
+        header.setObjectName('header')
+        row = QHBoxLayout(header)
+        row.setContentsMargins(20, 10, 20, 10)
+        row.setSpacing(10)
+
+        logo = QLabel()
+        logo.setPixmap(QIcon('Logo.png').pixmap(QSize(26, 26)))
+        brand = QLabel('WebGroups')
+        brand.setObjectName('brand')
+        row.addWidget(logo)
+        row.addWidget(brand)
+        row.addSpacing(16)
+
+        tabs_list = QFrame()
+        tabs_list.setObjectName('tabsList')
+        tabs_row = QHBoxLayout(tabs_list)
+        tabs_row.setContentsMargins(3, 3, 3, 3)
+        tabs_row.setSpacing(2)
+        self.tab_triggers = QButtonGroup(self)
+        for index in range(self.tab_widget.count()):
+            trigger = QPushButton(self.tab_widget.tabText(index))
+            trigger.setObjectName('tabTrigger')
+            trigger.setCheckable(True)
+            trigger.setCursor(Qt.PointingHandCursor)
+            trigger.setFocusPolicy(Qt.NoFocus)
+            self.tab_triggers.addButton(trigger, index)
+            tabs_row.addWidget(trigger)
+        self.tab_triggers.button(self.tab_widget.currentIndex()).setChecked(True)
+        self.tab_triggers.idClicked.connect(self.tab_widget.setCurrentIndex)
+        self.tab_widget.currentChanged.connect(lambda index: self.tab_triggers.button(index).setChecked(True))
+        row.addWidget(tabs_list)
+        row.addStretch()
+
+        self.version_badge = QLabel(str(self.settings['version']))
+        self.version_badge.setObjectName('badge')
+        row.addWidget(self.version_badge, 0, Qt.AlignVCenter)
+        return header
 
     def loadLanguage(self,element):
         return str(self.LanguagePack['tab1'][element])
@@ -103,53 +183,90 @@ class WebGroups(QMainWindow):
         self.button_editGroup = QPushButton(self.loadLanguage('button_editGroup'))
         self.button_editWebUrl = QPushButton(self.loadLanguage('button_editWebUrl'))
 
-        col_1 = QVBoxLayout()
+        self.list_webs_label.setObjectName('cardTitle')
+        self.list_groups_label.setObjectName('cardTitle')
+        self.tools_label.setObjectName('cardTitle')
+        for label in (self.list_webs_label, self.list_groups_label, self.tools_label):
+            label.setStyleSheet('')
+        self.len_webs_label.setObjectName('badge')
+        self.bottom_label_1.setObjectName('muted')
+        self.bottom_label_1.setStyleSheet('')
+        for divider in (self.divider, self.divider2, self.divider3):
+            divider.setObjectName('separator')
+            divider.setFrameShape(QFrame.NoFrame)
+            divider.setFixedHeight(1)
+
+        self.makeButton(self.button_add, 'plus', 'primary')
+        self.makeButton(self.button_editGroup, 'pencil')
+        self.makeButton(self.button_del, 'trash', 'destructive')
+        self.makeButton(self.button_web_add, 'plus', 'primary')
+        self.makeButton(self.button_editWebUrl, 'pencil')
+        self.makeButton(self.button_web_del, 'trash', 'destructive')
+        self.makeButton(self.button_YT_add, 'youtube', 'secondary')
+        self.makeButton(self.button_YT_pl_add, 'list-video', 'secondary')
+        self.makeButton(self.button_search, 'search')
+        self.makeButton(self.button_clear, 'x', 'ghost')
+        self.makeButton(self.button_web_exec, 'external-link', 'primary')
+        self.makeButton(self.descBtn, 'save')
+
+        self.field_search.addAction(self.icon('search', 'muted'), QLineEdit.LeadingPosition)
+        self.descText.setMinimumHeight(90)
+
+        self.list_groups.setItemDelegate(theme.IconDelegate(self.icon('folder', 'muted'), self.list_groups))
+        self.list_webs.setItemDelegate(theme.IconDelegate(self.icon('globe', 'muted'), self.list_webs))
+        for item_list in (self.list_groups, self.list_webs):
+            item_list.setIconSize(QSize(16, 16))
+            item_list.setCursor(Qt.PointingHandCursor)
+
+        groups_card, col_2 = self.makeCard()
+        col_2.addWidget(self.list_groups_label)
+        col_2.addWidget(self.makeSeparator())
+        col_2.addWidget(self.list_groups, stretch = 1)
+        col_2.addWidget(self.button_add)
+        row_3 = QHBoxLayout()
+        row_3.setSpacing(8)
+        row_3.addWidget(self.button_editGroup)
+        row_3.addWidget(self.button_del)
+        col_2.addLayout(row_3)
+
+        webs_card, col_1 = self.makeCard()
         row = QHBoxLayout()
         row.addWidget(self.list_webs_label)
+        row.addStretch()
         row.addWidget(self.len_webs_label)
         col_1.addLayout(row)
-        col_1.addWidget(self.list_webs)
-
-        col_2 = QVBoxLayout()
-        col_2.addWidget(self.list_groups_label)
-        col_2.addWidget(self.list_groups)
-
+        col_1.addWidget(self.makeSeparator())
+        col_1.addWidget(self.list_webs, stretch = 1)
         row_1 = QHBoxLayout()
-        row_1.addWidget(self.button_web_add)
-        row_1.addWidget(self.button_web_del)
-        row_1.addWidget(self.button_editWebUrl)
+        row_1.setSpacing(8)
+        row_1.addWidget(self.button_web_add, stretch = 1)
+        row_1.addWidget(self.button_editWebUrl, stretch = 1)
+        row_1.addWidget(self.button_web_del, stretch = 1)
+        col_1.addLayout(row_1)
 
-        row_3 = QHBoxLayout()
-        row_3.addWidget(self.button_add)
-        row_3.addWidget(self.button_del)
-        row_3.addWidget(self.button_editGroup)
-
-        row_4 = QHBoxLayout()
-        row_4.addWidget(self.button_search)
-        row_4.addWidget(self.button_clear)
-
-        col_3 = QVBoxLayout()
+        tools_card, col_3 = self.makeCard()
         col_3.addWidget(self.tools_label)
         col_3.addWidget(self.divider)
-        col_3.addLayout(row_3)   
-        col_3.addLayout(row_1)
+        col_3.addWidget(self.field_search)
+        row_4 = QHBoxLayout()
+        row_4.setSpacing(8)
+        row_4.addWidget(self.button_search, stretch = 1)
+        row_4.addWidget(self.button_clear, stretch = 1)
+        col_3.addLayout(row_4)
+        col_3.addWidget(self.divider2)
         col_3.addWidget(self.button_YT_add)
         col_3.addWidget(self.button_YT_pl_add)
-        col_3.addWidget(self.divider2)
-        col_3.addWidget(self.field_search)
-        col_3.addLayout(row_4)
         col_3.addWidget(self.divider3)
         col_3.addWidget(self.button_web_exec)
-        col_3.addStretch()
-
         col_3.addWidget(self.descText, stretch = 1)
         col_3.addWidget(self.descBtn)
-
         col_3.addWidget(self.bottom_label_1)
 
-        layout.addLayout(col_2, stretch = 2)
-        layout.addLayout(col_1, stretch = 3)
-        layout.addLayout(col_3, stretch = 2)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(16)
+        layout.addWidget(groups_card, stretch = 2)
+        layout.addWidget(webs_card, stretch = 3)
+        layout.addWidget(tools_card, stretch = 2)
 
         self.list_groups.itemClicked.connect(self.get_webs)
         self.list_webs.itemClicked.connect(self.get_desc)
@@ -177,20 +294,29 @@ class WebGroups(QMainWindow):
         self.webview.load(QUrl(self.settings['default-url']))
         self.webview.urlChanged.connect(self.url_changed)
 
-        back_button = QPushButton("<")
+        self.url_text.addAction(self.icon('globe', 'muted'), QLineEdit.LeadingPosition)
+
+        back_button = self.makeButton(QPushButton(), 'arrow-left', 'icon')
         back_button.clicked.connect(self.webview.back)
-        forward_button = QPushButton(">")
+        forward_button = self.makeButton(QPushButton(), 'arrow-right', 'icon')
         forward_button.clicked.connect(self.webview.forward)
         self.refresh_button = QPushButton(self.loadLanguage2('refresh_button'))
         self.refresh_button.clicked.connect(self.webview.reload)
+        self.makeButton(self.refresh_button, 'rotate-cw', 'ghost')
 
         self.go_button = QPushButton(self.loadLanguage2('search'))
         self.go_button.clicked.connect(self.url_set)
+        self.makeButton(self.go_button, 'search', 'primary')
 
         self.home_btn = QPushButton(self.loadLanguage2('home'))
         self.home_btn.clicked.connect(self.loadDefaultUrl)
+        self.makeButton(self.home_btn, 'house', 'ghost')
 
-        toplayout = QHBoxLayout()
+        toolbar = QFrame()
+        toolbar.setObjectName('card')
+        toplayout = QHBoxLayout(toolbar)
+        toplayout.setContentsMargins(8, 8, 8, 8)
+        toplayout.setSpacing(6)
         toplayout.addWidget(back_button)
         toplayout.addWidget(forward_button)
         toplayout.addWidget(self.home_btn)
@@ -198,9 +324,17 @@ class WebGroups(QMainWindow):
         toplayout.addWidget(self.url_text)
         toplayout.addWidget(self.go_button)       
 
+        web_frame = QFrame()
+        web_frame.setObjectName('webFrame')
+        web_layout = QVBoxLayout(web_frame)
+        web_layout.setContentsMargins(1, 1, 1, 1)
+        web_layout.addWidget(self.webview)
+
         layout = QVBoxLayout()
-        layout.addLayout(toplayout)
-        layout.addWidget(self.webview)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(12)
+        layout.addWidget(toolbar)
+        layout.addWidget(web_frame, stretch = 1)
 
         self.tab2.setLayout(layout)
 
@@ -215,11 +349,10 @@ class WebGroups(QMainWindow):
 
         self.options_label = QLabel(self.loadLanguage3('options_label'))
         self.options_label.setAlignment(Qt.AlignLeft)
-        self.options_label.setStyleSheet("font-size: 20px; font-weight: bold;")
-        self.divider = QFrame()
-        self.divider.setFrameShape(QFrame.HLine) 
+        self.options_label.setObjectName('pageTitle')
+        layout.setContentsMargins(20, 24, 20, 24)
+        layout.setSpacing(16)
         layout.addWidget(self.options_label)
-        layout.addWidget(self.divider)
 
         # Language selection
         self.lang_group = QGroupBox(self.loadLanguage3('language_label'))
@@ -231,6 +364,7 @@ class WebGroups(QMainWindow):
 
         # About & Help
         self.verLabel = QLabel(str("WebGroups ver: "+ self.settings['version']))
+        self.verLabel.setObjectName('muted')
         self.about_group = QGroupBox(self.loadLanguage3('about_label'))  
         self.about_group.setAlignment(Qt.AlignLeft)    
         self.about_layout = QVBoxLayout()
@@ -246,6 +380,8 @@ class WebGroups(QMainWindow):
         self.url_edit = QLineEdit()
         self.url_edit.setText(self.settings['default-url'])
         self.url_apply = QPushButton(self.loadLanguage3('url_apply'))
+        self.makeButton(self.url_apply, 'save', 'primary')
+        self.url_layout.setSpacing(8)
         self.url_layout.addWidget(self.url_edit)
         self.url_layout.addWidget(self.url_apply)
         self.url_group.setLayout(self.url_layout)
@@ -254,9 +390,11 @@ class WebGroups(QMainWindow):
         layout.addStretch()
 
         container = QWidget()
+        container.setMaximumWidth(760)
         container.setLayout(layout)
         self.tab3.setWidget(container)
         self.tab3.setWidgetResizable(True)
+        self.tab3.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
 
 
         self.langbox.currentTextChanged.connect(self.changeLang)
