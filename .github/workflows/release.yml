@@ -1,0 +1,30 @@
+name: Release
+
+# Builds the Windows installer and publishes a stable release vX.Y.Z.
+# The version bumps the last number of the previous release (starting at 0.0.1);
+# the notes list the pull requests merged since the previous stable release.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to use instead of the next one (x.x.y, optional)
+        required: false
+        default: ''
+      dry_run:
+        description: Build the installer without publishing it
+        type: boolean
+        default: false
+
+concurrency: releases
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  release:
+    uses: ./.github/workflows/_release.yml
+    with:
+      kind: release
+      version: ${{ inputs.version }}
+      dry_run: ${{ inputs.dry_run }}

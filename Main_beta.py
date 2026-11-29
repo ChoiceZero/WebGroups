@@ -43,6 +43,14 @@ class WebGroups(QMainWindow):
         with open('settings.json', 'r', encoding = 'utf-8') as file:
                 self.settings = json.load(file)
 
+        # Installers ship a VERSION file, so upgrades show the new version
+        # without overwriting the user's settings.json.
+        try:
+            with open('VERSION', 'r', encoding = 'utf-8') as file:
+                self.settings['version'] = file.read().strip()
+        except FileNotFoundError:
+            pass
+
         self.LanguagePack = self.LanguagePacks[self.settings['language']]
 
         self.theme_mode = theme.mode_for(self.settings)

@@ -1,0 +1,109 @@
+# Shared by release.yml and prerelease.yml: works out the version, builds the
+# Windows installer and publishes it as a GitHub release.
+name: Build and publish installer
+
+on:
+  workflow_call:
+    inputs:
+      kind:
+        description: release or prerelease
+        required: true
+        type: string
+      version:
+        description: Stable version to use instead of the next one (x.x.y)
+        required: false
+        type: string
+        default: ''
+      dry_run:
+        description: Build the installer without publishing it
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - name: Only release from the default branch
+        if: inputs.kind == 'release' && !inputs.dry_run && github.ref_name != github.event.repository.default_branch
+        run: |
+          echo "::error::Stable releases must be built from ${{ github.event.repository.default_branch }}, not ${{ github.ref_name }}."
+          exit 1
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Work out version and release notes
+        id: plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          KIND: ${{ inputs.kind }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          python3 .github/scripts/plan_release.py "$KIND" notes.md "$VERSION" | tee -a "$GITHUB_OUTPUT"
+          { echo "# WebGroups $(grep '^version=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2)"; echo; cat notes.md; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: notes.md
+
+  build:
+    needs: plan
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        shell: bash
+        run: python -m pip install pyinstaller PySide6 requests beautifulsoup4 pytube
+      - name: Build the app
+        shell: bash
+        run: |
+          pyinstaller Main_beta.py --noconfirm --windowed --name WebGroups \
+            --icon resouces/Cover.ico --contents-directory . \
+            --add-data "Languages.json:." --add-data "Logo.png:." --add-data "resouces:resouces"
+          printf '%s' "$VERSION" > dist/WebGroups/VERSION
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc "/DAppVersion=$env:VERSION" installer\WebGroups.iss
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: dist/WebGroups-${{ env.VERSION }}-setup.exe
+          if-no-files-found: error
+
+  publish:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+      - name: Check the release files
+        run: ls -l "installer/WebGroups-${{ needs.plan.outputs.version }}-setup.exe" release-notes/notes.md
+      - name: Publish the release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          KIND_FLAG: ${{ inputs.kind == 'prerelease' && '--prerelease' || '--latest' }}
+        run: |
+          gh release create "$TAG" "installer/WebGroups-$VERSION-setup.exe" \
+            --target "$GITHUB_SHA" --title "WebGroups $VERSION" \
+            --notes-file release-notes/notes.md $KIND_FLAG
